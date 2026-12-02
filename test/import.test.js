@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { transcribe, guessBpm, notesToLesson } from '../public/js/shared/transcribe.js';
+import { musicXmlToLesson } from '../public/js/shared/musicxml.js';
+
+const sr = 22050;
+function tone(freqs, secs, amp = 0.4) { const n = Math.floor(secs * sr); const x = new Float32Array(n); for (const f of freqs) for (let i = 0; i < n; i++) x[i] += (amp / freqs.length) * Math.sin((2 * Math.PI * f * i) / sr); return x; }
+const cat = (...a) => { const o = new Float32Array(a.reduce((s, x) => s + x.length, 0)); let p = 0; for (const x of a) { o.set(x, p); p += x.length; } return o; };
+const gap = () => new Float32Array(Math.floor(0.2 * sr));
+
+test('transcribes a viola line (incl. open C, repeated notes) from synthetic audio', async () => {
+  const viola = (m, secs) => { const f = 440 * 2 ** ((m - 69) / 12), n = Math.floor(secs * sr), x = new Float32Array(n); // decaying fundamental + 2 harmonics
+    for (let i = 0; i < n; i++) x[i] = Math.exp((-i / sr) * 2.5) * Math.min(1, i / 150) * (0.5 * Math.sin((2 * Math.PI * f * i) / sr) + 0.3 * Math.sin((4 * Math.PI * f * i) / sr) + 0.1 * Math.sin((6 * Math.PI * f * i) / sr)); return x; };
+  const seq = [48, 57, 55, 64, 64, 59, 67];
+  const x = cat(...seq.flatMap((m) => [viola(m, 0.6), gap()]));
+  const notes = await transcribe(x, sr);
+  assert.deepEqual(notes.map((n) => n.midi), seq, 'every note, in order, including the repeated E4');
+  notes.forEach((n, i) => { assert.ok(Math.abs(n.t - i * 0.8) < 0.12, `onset ${i}: ${n.t}`); assert.ok(n.d > 0.35 && n.d < 0.75, `length ${i}: ${n.d}`); });
+});
+
+test('guessBpm finds a steady grid and notesToLesson quantizes', () => {
+  const notes = Array.from({ length: 16 }, (_, i) => ({ t: i * 0.5, d: 0.4, midi: 60 + (i % 4) })); // 120 bpm quarters
+  const bpm = guessBpm(notes); assert.ok(bpm === 120 || bpm === 60, String(bpm));
+  const l = notesToLesson(notes, 120); assert.equal(l.noteCount, 16); assert.equal(l.tracks[0].notes[1].t, 1);
+});
+
+test('MusicXML import: pitches, chords, backup, staves, tempo', () => {
+  const xml = `<?xml version="1.0"?><score-partwise><work><work-title>Test &amp; Tune</work-title></work><part-list/><part id="P1">
+  <measure number="1"><attributes><divisions>2</divisions><staves>2</staves></attributes><direction><sound tempo="90"/></direction>
+    <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><staff>1</staff><lyric><text>la</text></lyric></note>
+    <note><chord/><pitch><step>E</step><alter>1</alter><octave>5</octave></pitch><duration>2</duration><staff>1</staff></note>
+    <note><rest/><duration>2</duration></note>
+    <backup><duration>4</duration></backup>
+    <note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><staff>2</staff></note></measure></part></score-partwise>`;
+  const l = musicXmlToLesson(xml);
+  assert.equal(l.bpm, 90); assert.deepEqual(l.parts, ['V', 'A']);
+  // the staff whose median pitch is nearest D4 (the upper staff here) is the viola line V, the lower staff becomes the accompaniment A
+  const V = l.tracks[0].notes; assert.deepEqual(V.map((n) => [n.t, n.midi]), [[0, 72], [0, 77]]); assert.equal(V[0].lyric, 'la');
+  assert.deepEqual(l.tracks[1].notes.map((n) => [n.t, n.midi, n.d > 1.9]), [[0, 48, true]]);
+});
+
+import { sniff, recognize, readMusicXml } from '../functions/omr.js';
+import { fileURLToPath } from 'node:url';
+const fake = fileURLToPath(new URL('./fixtures/fake-omr.mjs', import.meta.url));
+
+test('OMR: sniffs file types by magic bytes', () => {
+  assert.equal(sniff(Buffer.from('%PDF-1.7 xxxxxxxx')), 'pdf');
+  assert.equal(sniff(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0, 0, 0, 0])), 'png');
+  assert.equal(sniff(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0])), 'jpg');
+  assert.equal(sniff(Buffer.from('MZ this is an exe......')), null);
+});
+
+test('OMR: runs the engine, unpacks .mxl to MusicXML, feeds the importer; rejects bad input', async () => {
+  const args = (i, o) => [fake, '-output', o, i];
+  const xml = await recognize(Buffer.from('%PDF-1.4 fake pdf bytes'), { cmd: process.execPath, args });
+  const l = musicXmlToLesson(xml); assert.equal(l.tracks[0].notes[0].midi, 60);
+  await assert.rejects(recognize(Buffer.from('not a sheet at all, sorry'), { cmd: process.execPath, args }), { status: 415 });
+  await assert.rejects(recognize(Buffer.from('%PDF-1.4 x x x x x'), { cmd: 'C:/definitely/missing' }), { status: 501 });
+  assert.equal(typeof readMusicXml, 'function');
+});
+
+import { mxlToXml } from '../public/js/shared/zip.js';
+import AdmZip from 'adm-zip';
+test('.mxl: unzips container.xml root file (deflate) in the browser reader', async () => {
+  const xml = '<?xml version="1.0"?><score-partwise><part-list/><part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes><note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration></note></measure></part></score-partwise>';
+  const z = new AdmZip(); z.addFile('META-INF/container.xml', Buffer.from('<container><rootfiles><rootfile full-path="s/score.xml"/></rootfiles></container>')); z.addFile('s/score.xml', Buffer.from(xml)); z.addFile('other.xml', Buffer.from('<x/>'));
+  const b = z.toBuffer(); const out = await mxlToXml(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+  assert.equal(musicXmlToLesson(out).tracks[0].notes[0].midi, 62);
+  await assert.rejects(mxlToXml(new TextEncoder().encode('not a zip at all, definitely not').buffer), /Not a zip/);
+});

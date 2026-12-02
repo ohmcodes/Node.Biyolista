@@ -155,3 +155,25 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+.turbo
+
+# Nx (https://nx.dev/)
+.nx/cache
+.nx/workspace-data
+.nx/migrate-runs
+
+# Biyolista
+public/sheets/index.json
+# runtime data stays private (db, certs, logs, caches) - except the harvest state that matches the committed sheets
+data/*
+!data/harvest-state.json
+android/local.properties
+android/
+build/
+media-out/
+public/sheets/community/
+# release signing + moderated sheets
+secrets/
+*.jks
+*.keystore
+public/sheets/_hidden/

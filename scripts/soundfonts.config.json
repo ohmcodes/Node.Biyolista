@@ -1,0 +1,17 @@
+{
+  "_note": "Only freely redistributable banks. Each is downloaded locally by scripts/fetch-soundfonts.js (never hot-linked from the app). GeneralUser GS has 128 General MIDI instruments; Biyolista plays program 41 (Viola) by default, plus 40 Violin, 42 Cello, 44 Tremolo Strings, 45 Pizzicato Strings and 48 String Ensemble 1 from the violin family. big=true entries need --all.",
+  "banks": [
+    {
+      "id": "generaluser-gs",
+      "name": "GeneralUser GS (128 General MIDI instruments, incl. the violin family)",
+      "kind": "gm",
+      "program": 41,
+      "url": "https://raw.githubusercontent.com/mrbumpy409/GeneralUser-GS/main/GeneralUser-GS.sf2",
+      "license": "GeneralUser GS License v2.0 (free use and redistribution)",
+      "attribution": "S. Christian Collins",
+      "source": "https://schristiancollins.com/generaluser.php",
+      "sha256": "9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe",
+      "bytes": 32319396
+    }
+  ]
+}

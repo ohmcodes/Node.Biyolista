@@ -1,0 +1,15 @@
+{
+ "banks": [
+  {
+   "id": "generaluser-gs",
+   "name": "GeneralUser GS (128 General MIDI instruments, incl. the violin family)",
+   "kind": "gm",
+   "program": 41,
+   "file": "generaluser-gs.sf2",
+   "size": 32319396,
+   "license": "GeneralUser GS License v2.0 (free use and redistribution)",
+   "attribution": "S. Christian Collins",
+   "source": "https://schristiancollins.com/generaluser.php"
+  }
+ ]
+}
